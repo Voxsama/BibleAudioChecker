@@ -98,10 +98,40 @@ class TranscribeDialog(QDialog):
         self.word_level_box.setChecked(bool(cfg.transcribe_word_level))
         layout.addWidget(self.word_level_box)
 
+        # High-accuracy local decoding: beam search + silence-hallucination
+        # suppression. ~5x slower than greedy, clearly better on narration.
+        self.high_acc_box = QCheckBox("High accuracy (beam search, ~5x slower)")
+        self.high_acc_box.setChecked(bool(getattr(cfg, "transcribe_high_accuracy", False)))
+        layout.addWidget(self.high_acc_box)
+
+        # Optional scripture text to steer spelling/script.
+        prompt_hint = QLabel("Scripture text (optional):")
+        prompt_hint.setObjectName("Label")
+        layout.addWidget(prompt_hint)
+        self.prompt_edit = QPlainTextEdit()
+        self.prompt_edit.setPlaceholderText(
+            "Paste the verses being read. Whisper keeps the right script and "
+            "spelling for names and words it sees here.")
+        self.prompt_edit.setFixedHeight(72)
+        layout.addWidget(self.prompt_edit)
+
         # Output location note (beside source, no picker).
         out_label = QLabel("Text + subtitles saved next to the audio file")
         out_label.setObjectName("Subtitle")
         layout.addWidget(out_label)
+
+        # Optional cloud model (needs internet + OpenAI key from Settings).
+        cloud_hint = QLabel("Cloud model (optional, paid, needs OpenAI key):")
+        cloud_hint.setObjectName("Label")
+        layout.addWidget(cloud_hint)
+        self.cloud_combo = QComboBox()
+        self.cloud_combo.addItem("Off — use local model only", "")
+        for model_id, label in (("gpt-4o-transcribe",
+                                 "GPT-4o Transcribe (best, no subtitles)"),
+                                 ("gpt-4o-mini-transcribe",
+                                  "GPT-4o Mini (fast, subtitle timings)")):
+            self.cloud_combo.addItem(label, model_id)
+        layout.addWidget(self.cloud_combo)
 
         # Read-only transcript, revealed after a successful run.
         self.result_view = QPlainTextEdit()
@@ -202,27 +232,54 @@ class TranscribeDialog(QDialog):
         language = self.language_combo.currentData()
         device = detect_device(self.cfg.transcribe_device)
         word_level = self.word_level_box.isChecked()
+        high_acc = self.high_acc_box.isChecked()
+        prompt_text = self.prompt_edit.toPlainText().strip()
+        api_model = self.cloud_combo.currentData()
 
-        probe = Transcriber(
-            mode="local", model=model, language=language,
-            device=device, word_level=word_level)
-        if not probe.is_available():
-            self.status_label.setText(probe.get_availability_message())
-            return
+        if api_model:
+            # Cloud path: GPT-4o Transcribe via OpenAI's API (paid).
+            api_key = getattr(self.cfg, "openai_api_key", "").strip()
+            if not api_key:
+                self.status_label.setText(
+                    "%s needs an OpenAI API key: add one in Settings > "
+                    "Script STT, then try again. Or switch the cloud "
+                    "model back to Off to use your local model." % api_model)
+                return
+            status = ("Calling %s on OpenAI's service (internet + API "
+                      "key, not your machine)…" % api_model)
+        else:
+            api_key = ""
+            probe = Transcriber(
+                mode="local", model=model, language=language,
+                device=device, word_level=word_level,
+                high_accuracy=high_acc, prompt_text=prompt_text)
+            if not probe.is_available():
+                self.status_label.setText(probe.get_availability_message())
+                return
+            if not is_model_pack_installed(model):
+                self.status_label.setText(
+                    "Download the %s model first (the Download button "
+                    "beside the quality picker)."
+                    % self.quality_combo.currentText().split(" — ")[0])
+                return
+            name = self.quality_combo.currentText().split(" — ")[0]
+            status = "Transcribing with %s…" % name
+            if high_acc:
+                status += " (beam search on — slower, more accurate)"
 
         self.btn_transcribe.setEnabled(False)
         self.progress.setVisible(True)
         self.progress.setValue(0)
         self.result_view.clear()
         self.result_view.setVisible(True)
-        self.status_label.setText(
-            "Transcribing with %s…"
-            % (self.quality_combo.currentText().split(" — ")[0]))
+        self.status_label.setText(status)
 
         self.thread = QThread()
         self.worker = TranscribeWorker(
             source, model, language, device, word_level,
-            self.cfg.transcribe_out_dir)
+            self.cfg.transcribe_out_dir,
+            high_accuracy=high_acc, prompt_text=prompt_text,
+            api_key=api_key, api_model=api_model)
         self.worker.moveToThread(self.thread)
         self.thread.started.connect(self.worker.run)
         self.worker.progress.connect(self._on_progress)
@@ -267,6 +324,7 @@ class TranscribeDialog(QDialog):
         self.cfg.transcribe_model = self.quality_combo.currentData()
         self.cfg.transcribe_language = self.language_combo.currentData()
         self.cfg.transcribe_word_level = self.word_level_box.isChecked()
+        self.cfg.transcribe_high_accuracy = self.high_acc_box.isChecked()
         self.cfg.save(self.cfg_path)
         super().accept()
 

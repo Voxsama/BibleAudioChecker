@@ -77,6 +77,21 @@ def main():
 
     print("transcriber: TranscriptionResult default")
     check(TranscriptionResult().duration_s == 0.0, "duration_s defaults to 0.0")
+    check(TranscriptionResult().model_used == "", "model_used defaults to ''")
+
+    print("transcriber: accuracy options")
+    from engine.transcriber import Transcriber
+    tr = Transcriber(mode="local", model="large-v3", high_accuracy=True,
+                     prompt_text="Genesis 1:1", word_level=True)
+    check(tr.high_accuracy is True, "high_accuracy flag stored")
+    check(tr.prompt_text == "Genesis 1:1", "prompt_text stored")
+    check(tr.word_level is True, "word_level flag stored")
+    check(tr.device_pref == "auto", "device defaults to auto")
+    check(Transcriber(mode="api", api_model="gpt-4o-transcribe").api_model
+          == "gpt-4o-transcribe", "cloud api_model stored")
+    from engine.config import Config
+    check(Config().transcribe_high_accuracy is False,
+          "transcribe_high_accuracy defaults to off")
 
     print("\n" + "=" * 50)
     if FAILS:

@@ -9,8 +9,8 @@ from PySide6.QtGui import QColor, QPainter, QIcon, QPixmap
 from PySide6.QtSvg import QSvgRenderer
 
 APP_NAME = "ScriptureSound QC"
-APP_VERSION = "Beta 2026.12.01"
-APP_UPDATE_VERSION = "2026.12.01-beta"  # date-based: tags are v<date>-beta until the first stable release
+APP_VERSION = "Beta 2026.12.02"
+APP_UPDATE_VERSION = "2026.12.02-beta"  # date-based: tags are v<date>-beta until the first stable release
 AUTO_MARK_ENABLED = False
 AUTO_MARK_DISABLED_MESSAGE = (
     "Automatic verse marking is temporarily disabled in this release while "

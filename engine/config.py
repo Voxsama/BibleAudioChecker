@@ -115,6 +115,7 @@ class Config:
     transcribe_language: str = ""           # "" = auto-detect
     transcribe_device: str = "auto"         # auto, cuda, mps, cpu
     transcribe_word_level: bool = False     # flag uncertain words (slower)
+    transcribe_high_accuracy: bool = False  # beam search + silence-hallucination guard
     transcribe_out_dir: str = ""           # "" = write beside the source file
 
     # OpenRouter review preferences only. Its key is session-only, never saved.

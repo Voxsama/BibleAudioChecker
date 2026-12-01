@@ -71,6 +71,7 @@ class TranscriptionResult:
     language: str = ""
     error: str = ""
     duration_s: float = 0.0
+    model_used: str = ""
 
     @property
     def ok(self) -> bool:
@@ -259,7 +260,9 @@ class Transcriber:
 
     def __init__(self, mode: str = "local", model: str = "medium",
                  language: str = "", api_key: str = "",
-                 device: str = "auto", word_level: bool = False):
+                 device: str = "auto", word_level: bool = False,
+                 high_accuracy: bool = False, prompt_text: str = "",
+                 api_model: str = "whisper-1"):
         """
         Args:
             mode: "local" for openai-whisper, "api" for OpenAI API
@@ -268,6 +271,12 @@ class Transcriber:
             api_key: OpenAI API key (required for api mode)
             device: "auto", "cuda", "mps", or "cpu" for local mode
             word_level: request word timestamps (enables uncertain-word flags)
+            high_accuracy: local mode uses beam search (5 beams) instead of
+                greedy decoding and suppresses silence hallucinations; ~5x
+                slower but noticeably better on clearly-spoken text
+            prompt_text: expected scripture text; seeded into the decoder as
+                an initial prompt so it keeps the right script and spelling
+            api_model: "whisper-1" or "gpt-4o-transcribe"/"gpt-4o-mini-transcribe"
         """
         self.mode = mode
         self.model_name = model
@@ -275,6 +284,9 @@ class Transcriber:
         self.api_key = api_key
         self.device_pref = device
         self.word_level = word_level
+        self.high_accuracy = high_accuracy
+        self.prompt_text = prompt_text
+        self.api_model = api_model
         self.device_used = ""
         self._local_model = None  # lazy-loaded
 
@@ -455,6 +467,15 @@ class Transcriber:
                        "word_timestamps": self.word_level}
             if self.language:
                 options["language"] = self.language
+            if self.high_accuracy:
+                # Beam search finds more accurate word sequences; the
+                # silence threshold stops the model inventing text on pauses.
+                options["beam_size"] = 5
+                options["hallucination_silence_threshold"] = 2.0
+            if self.prompt_text:
+                # Seed the decoder with the expected scripture so it keeps
+                # the right script/spelling for names and cross-script words.
+                options["initial_prompt"] = self.prompt_text.strip()
 
             result = model.transcribe(wav_path, **options)
 
@@ -481,6 +502,7 @@ class Transcriber:
                 full_text=result.get("text", "").strip(),
                 language=result.get("language", self.language),
                 duration_s=float(last_end),
+                model_used="whisper-%s" % self.model_name,
             )
         except Exception as e:
             return TranscriptionResult(error="Local transcription failed: %s" % e)
@@ -565,10 +587,16 @@ class Transcriber:
             client = OpenAI(api_key=self.api_key)
 
             with open(wav_path, "rb") as f:
-                kwargs = {"model": "whisper-1", "file": f,
+                kwargs = {"model": self.api_model, "file": f,
                           "response_format": "verbose_json"}
-                if self.language:
+                # whisper-1 and gpt-4o-mini-transcribe take a language;
+                # gpt-4o-transcribe rejects it (auto-detects only).
+                if self.language and self.api_model != "gpt-4o-transcribe":
                     kwargs["language"] = self.language
+                if self.prompt_text and self.api_model != "gpt-4o-transcribe":
+                    # Both whisper-1 and the gpt-4o-mini transcription
+                    # models accept a prompt to steer the expected wording.
+                    kwargs["prompt"] = self.prompt_text.strip()
                 response = client.audio.transcriptions.create(**kwargs)
 
             segments = []
@@ -581,10 +609,26 @@ class Transcriber:
                 ))
 
             full_text = getattr(response, "text", "")
+            if not segments and full_text.strip():
+                # gpt-4o-transcribe returns no timestamps; span one entry
+                # across the whole file so the SRT is still usable.
+                try:
+                    info = read_wav_info(wav_path)
+                    duration = (info.n_frames / info.sample_rate
+                                if info.sample_rate else 0.0)
+                except Exception:
+                    duration = 0.0
+                segments.append(TranscriptionSegment(
+                    start_s=0.0, end_s=duration,
+                    text=full_text.strip(),
+                    language=getattr(response, "language", self.language)))
+
             return TranscriptionResult(
                 segments=segments,
                 full_text=full_text.strip(),
                 language=getattr(response, "language", self.language),
+                duration_s=float(getattr(response, "duration", 0.0) or 0.0),
+                model_used=self.api_model,
             )
         except Exception as e:
             return TranscriptionResult(error="API transcription failed: %s" % e)

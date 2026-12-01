@@ -250,8 +250,8 @@ if IS_MACOS:
         info_plist={
             'CFBundleDisplayName': 'ScriptureSoundQC',
             'CFBundleName': 'ScriptureSoundQC',
-            'CFBundleShortVersionString': '2026.12.01',
-            'CFBundleVersion': '2026.12.01',
+            'CFBundleShortVersionString': '2026.12.02',
+            'CFBundleVersion': '2026.12.02',
             'LSMinimumSystemVersion': '12.0',
             'NSHighResolutionCapable': True,
         },

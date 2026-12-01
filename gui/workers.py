@@ -294,7 +294,8 @@ class TranscribeWorker(QObject):
     failed = Signal(str)
 
     def __init__(self, wav_path, model, language, device, word_level,
-                 out_dir):
+                 out_dir, high_accuracy=False, prompt_text="",
+                 api_key="", api_model=""):
         super().__init__()
         self.wav_path = wav_path
         self.model = model
@@ -302,10 +303,21 @@ class TranscribeWorker(QObject):
         self.device = device
         self.word_level = word_level
         self.out_dir = out_dir
+        self.high_accuracy = high_accuracy
+        self.prompt_text = prompt_text
+        self.api_key = api_key
+        self.api_model = api_model
         from engine.transcriber import Transcriber
+        # A GPT-4o api_model (non-empty) means the paid cloud path and needs
+        # a key; empty means fully local on this machine.
+        use_api = bool(api_model)
         self.transcriber = Transcriber(
-            mode="local", model=model, language=language,
-            device=device, word_level=word_level)
+            mode="api" if use_api else "local",
+            model=model, language=language,
+            device=device, word_level=word_level,
+            high_accuracy=high_accuracy, prompt_text=prompt_text,
+            api_key=api_key,
+            api_model=api_model if use_api else "whisper-1")
 
     def run(self):
         from engine.transcriber import write_srt, write_txt
@@ -319,7 +331,8 @@ class TranscribeWorker(QObject):
             base = os.path.splitext(os.path.basename(self.wav_path))[0]
             txt = write_txt(
                 result, os.path.join(out_dir, base + ".txt"),
-                model_name=self.model, source_path=self.wav_path)
+                model_name=result.model_used or self.model,
+                source_path=self.wav_path)
             srt = write_srt(result, os.path.join(out_dir, base + ".srt"))
             self.finished.emit((result, txt, srt))
         except Exception as exc:

@@ -1,5 +1,12 @@
 # Changelog
 
+## Beta 2026.12.02
+
+- Transcribe screen gains an accuracy stack: a "High accuracy" beam-search
+  option (slower, noticeably better on narration), an optional scripture-text
+  prompt so the model keeps the right script and spelling, and a GPT-4o
+  Transcribe cloud option (paid, needs the OpenAI key from Settings).
+
 ## Beta 2026.12.01
 
 - New Transcribe screen: local Whisper to native text + SRT with language and

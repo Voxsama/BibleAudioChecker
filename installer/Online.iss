@@ -5,7 +5,7 @@
 #endif
 [Setup]
 AppName=ScriptureSoundQC Online Installer
-AppVersion=2026.12.01
+AppVersion=2026.12.02
 AppPublisher=VerseVox Studio
 CreateAppDir=no
 Uninstallable=no
