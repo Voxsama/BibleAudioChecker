@@ -28,6 +28,26 @@ from .wavio import read_wav_info, read_pcm
 
 _LOCAL_MODEL_CACHE = {}
 
+def detect_device(pref: str = "auto") -> str:
+    """Pick the best compute device for Whisper (cuda > mps > cpu)."""
+    try:
+        import torch
+    except Exception:
+        return "cpu"
+    pref = (pref or "auto").lower()
+    if pref == "auto":
+        if torch.cuda.is_available():
+            return "cuda"
+        if getattr(torch.backends, "mps", None) is not None and torch.backends.mps.is_available():
+            return "mps"
+        return "cpu"
+    if pref == "cuda" and torch.cuda.is_available():
+        return "cuda"
+    if pref == "mps" and getattr(torch.backends, "mps", None) is not None and torch.backends.mps.is_available():
+        return "mps"
+    return "cpu"
+
+
 
 # ---------------------------------------------------------------------------
 # Result types
@@ -50,6 +70,7 @@ class TranscriptionResult:
     full_text: str = ""
     language: str = ""
     error: str = ""
+    duration_s: float = 0.0
 
     @property
     def ok(self) -> bool:
@@ -83,6 +104,55 @@ class LanguageDetectionResult:
 
 class TranscriberError(RuntimeError):
     pass
+
+def _srt_ts(seconds: float) -> str:
+    """Seconds -> SRT timestamp HH:MM:SS,mmm."""
+    if seconds < 0:
+        seconds = 0.0
+    ms = int(round(seconds * 1000))
+    h, rem = divmod(ms, 3600000)
+    m, rem = divmod(rem, 60000)
+    sec, milli = divmod(rem, 1000)
+    return "%02d:%02d:%02d,%03d" % (h, m, sec, milli)
+
+def write_srt(result: "TranscriptionResult", path: str) -> str:
+    """Write a .srt subtitle file from a transcription. Returns `path`."""
+    lines: List[str] = []
+    idx = 0
+    for seg in result.segments:
+        text = (seg.text or "").strip()
+        if not text:
+            continue
+        idx += 1
+        lines.append(str(idx))
+        lines.append("%s --> %s" % (_srt_ts(seg.start_s), _srt_ts(seg.end_s)))
+        lines.append(text)
+        lines.append("")
+    with open(path, "w", encoding="utf-8-sig") as stream:
+        stream.write("\n".join(lines).rstrip("\n") + "\n")
+    return path
+
+def write_txt(result: "TranscriptionResult", path: str,
+              model_name: str = "", source_path: str = "") -> str:
+    """Write a readable .txt transcript (native script) with a header."""
+    from .languages import whisper_language_options
+    lang_name = ""
+    if result.language:
+        lang_name = whisper_language_options().get(result.language, result.language)
+    lines = []
+    lines.append("Transcript")
+    lines.append("Source: %s" % (source_path or "(unknown)"))
+    lines.append("Language: %s" % (lang_name or result.language or "auto"))
+    if model_name:
+        lines.append("Model: %s" % model_name)
+    if result.duration_s:
+        lines.append("Duration: %s" % _srt_ts(result.duration_s))
+    lines.append("")
+    lines.append(result.full_text or "")
+    with open(path, "w", encoding="utf-8") as stream:
+        stream.write("\n".join(lines) + "\n")
+    return path
+
 
 
 # ---------------------------------------------------------------------------
@@ -188,18 +258,24 @@ class Transcriber:
     """Speech-to-text transcriber with local (Whisper) and API modes."""
 
     def __init__(self, mode: str = "local", model: str = "medium",
-                 language: str = "", api_key: str = ""):
+                 language: str = "", api_key: str = "",
+                 device: str = "auto", word_level: bool = False):
         """
         Args:
             mode: "local" for openai-whisper, "api" for OpenAI API
-            model: model size for local mode (tiny, base, small, medium, large)
-            language: language code (e.g. "hi", "ta") or "" for auto-detect
+            model: model size (tiny, base, small, medium, large-v3, large-v3-turbo)
+            language: code (e.g. "ml", "hi") or "" for auto-detect
             api_key: OpenAI API key (required for api mode)
+            device: "auto", "cuda", "mps", or "cpu" for local mode
+            word_level: request word timestamps (enables uncertain-word flags)
         """
         self.mode = mode
         self.model_name = model
         self.language = language
         self.api_key = api_key
+        self.device_pref = device
+        self.word_level = word_level
+        self.device_used = ""
         self._local_model = None  # lazy-loaded
 
     def is_available(self) -> bool:
@@ -226,10 +302,10 @@ class Transcriber:
             return "OpenAI Whisper API ready."
         return "Unknown mode: %s" % self.mode
 
-    def transcribe_file(self, wav_path: str) -> TranscriptionResult:
+    def transcribe_file(self, wav_path: str, progress_callback=None) -> TranscriptionResult:
         """Transcribe an entire WAV file."""
         if self.mode == "local":
-            return self._transcribe_local_full(wav_path)
+            return self._transcribe_local_full(wav_path, progress_callback=progress_callback)
         elif self.mode == "api":
             return self._transcribe_api_full(wav_path)
         return TranscriptionResult(error="Unknown mode: %s" % self.mode)
@@ -292,16 +368,25 @@ class Transcriber:
     # ---------------------------------------------------------------------------
     # Local Whisper
     # ---------------------------------------------------------------------------
-    def _get_local_model(self):
-        """Lazy-load the local Whisper model."""
+    def _get_local_model(self, progress_callback=None):
+        """Lazy-load the local Whisper model on the best available device."""
         if self._local_model is None:
             import whisper
             from .model_packs import model_cache_dir
-            self._local_model = _LOCAL_MODEL_CACHE.get(self.model_name)
+            device = detect_device(self.device_pref)
+            self.device_used = device
+            fp16 = (device == "cuda")  # fp16 only helps on CUDA
+            cache_key = (self.model_name, device, fp16)
+            self._local_model = _LOCAL_MODEL_CACHE.get(cache_key)
             if self._local_model is None:
+                if progress_callback:
+                    progress_callback(0.0)
                 self._local_model = whisper.load_model(
-                    self.model_name, download_root=model_cache_dir())
-                _LOCAL_MODEL_CACHE[self.model_name] = self._local_model
+                    self.model_name, device=device,
+                    download_root=model_cache_dir())
+                _LOCAL_MODEL_CACHE[cache_key] = self._local_model
+                if progress_callback:
+                    progress_callback(0.05)
         return self._local_model
 
     def detect_language(self, wav_path: str,
@@ -355,7 +440,8 @@ class Transcriber:
             return LanguageDetectionResult(
                 error="Language detection failed: %s" % exc)
 
-    def _transcribe_local_full(self, wav_path: str) -> TranscriptionResult:
+    def _transcribe_local_full(self, wav_path: str,
+                               progress_callback=None) -> TranscriptionResult:
         """Transcribe using local openai-whisper."""
         try:
             import whisper
@@ -364,27 +450,37 @@ class Transcriber:
                 error="openai-whisper not installed. Install with: pip install openai-whisper")
 
         try:
-            model = self._get_local_model()
-            options = {}
+            model = self._get_local_model(progress_callback=progress_callback)
+            options = {"condition_on_previous_text": False,
+                       "word_timestamps": self.word_level}
             if self.language:
                 options["language"] = self.language
 
             result = model.transcribe(wav_path, **options)
 
             segments = []
+            last_end = 0.0
             for seg in result.get("segments", []):
+                last_end = seg.get("end", last_end)
+                seg_conf = seg.get("avg_logprob", 0.0)
+                if self.word_level:
+                    words = [w for w in seg.get("words", [])]
+                    if words:
+                        seg_conf = sum(w.get("probability", 0.5)
+                                       for w in words) / len(words)
                 segments.append(TranscriptionSegment(
                     start_s=seg.get("start", 0.0),
                     end_s=seg.get("end", 0.0),
                     text=seg.get("text", "").strip(),
                     language=result.get("language", self.language),
-                    confidence=seg.get("avg_logprob", 0.0),
+                    confidence=seg_conf,
                 ))
 
             return TranscriptionResult(
                 segments=segments,
                 full_text=result.get("text", "").strip(),
                 language=result.get("language", self.language),
+                duration_s=float(last_end),
             )
         except Exception as e:
             return TranscriptionResult(error="Local transcription failed: %s" % e)

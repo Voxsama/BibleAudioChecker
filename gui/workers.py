@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 import os
 
 from PySide6.QtCore import Signal, QObject
@@ -9,6 +10,8 @@ from PySide6.QtCore import Signal, QObject
 from engine.checker import check_file, FileReport
 from engine.auto_marker import auto_mark_file, AutoMarkResult
 from engine.correction_memory import CorrectionMemory
+
+log = logging.getLogger(__name__)
 
 
 class CheckWorker(QObject):
@@ -283,3 +286,42 @@ class ModelPackDownloadWorker(QObject):
             self.failed.emit(str(exc))
         finally:
             self.finished.emit()
+
+
+class TranscribeWorker(QObject):
+    progress = Signal(float)
+    finished = Signal(object)
+    failed = Signal(str)
+
+    def __init__(self, wav_path, model, language, device, word_level,
+                 out_dir):
+        super().__init__()
+        self.wav_path = wav_path
+        self.model = model
+        self.language = language
+        self.device = device
+        self.word_level = word_level
+        self.out_dir = out_dir
+        from engine.transcriber import Transcriber
+        self.transcriber = Transcriber(
+            mode="local", model=model, language=language,
+            device=device, word_level=word_level)
+
+    def run(self):
+        from engine.transcriber import write_srt, write_txt
+        try:
+            result = self.transcriber.transcribe_file(
+                self.wav_path, progress_callback=self.progress.emit)
+            if not result.ok:
+                self.failed.emit(result.error)
+                return
+            out_dir = self.out_dir or os.path.dirname(self.wav_path)
+            base = os.path.splitext(os.path.basename(self.wav_path))[0]
+            txt = write_txt(
+                result, os.path.join(out_dir, base + ".txt"),
+                model_name=self.model, source_path=self.wav_path)
+            srt = write_srt(result, os.path.join(out_dir, base + ".srt"))
+            self.finished.emit((result, txt, srt))
+        except Exception as exc:
+            log.exception("Transcription failed for %s", self.wav_path)
+            self.failed.emit(str(exc))

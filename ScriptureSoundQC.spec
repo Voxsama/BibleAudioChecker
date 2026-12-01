@@ -119,6 +119,7 @@ hiddenimports = [
     'gui.model_pack_dialog',
     'gui.quick_start_dialog',
     'gui.settings_dialog',
+    'gui.transcribe_dialog',
     'gui.main_window',
     'engine.crash_report',
     'PySide6.QtSvg',
@@ -249,8 +250,8 @@ if IS_MACOS:
         info_plist={
             'CFBundleDisplayName': 'ScriptureSoundQC',
             'CFBundleName': 'ScriptureSoundQC',
-            'CFBundleShortVersionString': '2026.10.13',
-            'CFBundleVersion': '2026.10.13',
+            'CFBundleShortVersionString': '2026.12.01',
+            'CFBundleVersion': '2026.12.01',
             'LSMinimumSystemVersion': '12.0',
             'NSHighResolutionCapable': True,
         },

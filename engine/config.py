@@ -109,6 +109,14 @@ class Config:
     script_match_threshold: float = 0.6  # minimum similarity ratio to consider a match (0.0-1.0)
     alignment_backend: str = "auto"    # auto, whisper-script, or pause
 
+    # Standalone transcription (audio -> text). Kept separate from the
+    # verse-marker flow so a transcribe run never touches marker language.
+    transcribe_model: str = "large-v3"      # quality tier; large-v3 = best
+    transcribe_language: str = ""           # "" = auto-detect
+    transcribe_device: str = "auto"         # auto, cuda, mps, cpu
+    transcribe_word_level: bool = False     # flag uncertain words (slower)
+    transcribe_out_dir: str = ""           # "" = write beside the source file
+
     # OpenRouter review preferences only. Its key is session-only, never saved.
     ai_review_model: str = "openrouter/free"
     ai_review_free_only: bool = True

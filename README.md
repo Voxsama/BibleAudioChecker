@@ -212,6 +212,10 @@ For Assamese, use `large-v3` and explicitly select `Assamese (as)`. Whisper may
 otherwise identify Assamese speech as Bengali. End users do not need Python,
 pip, or terminal commands when running the packaged application.
 
+Local transcription runs on CPU out of the box. For GPU acceleration, install
+CUDA-capable PyTorch on that machine:
+`pip install torch --index-url https://download.pytorch.org/whl/cu121`.
+
 ---
 
 ## Command-line / batch mode (optional)

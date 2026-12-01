@@ -34,6 +34,7 @@ from gui.workers import (
     CheckWorker, UpdateCheckWorker, AutoMarkWorker, ScriptLoadWorker,
     LanguageDetectWorker, MasterWorker)
 from gui.model_pack_dialog import ModelPackDialog
+from gui.transcribe_dialog import TranscribeDialog
 from gui.quick_start_dialog import QuickStartDialog
 from gui.settings_dialog import SettingsDialog
 
@@ -396,6 +397,8 @@ class MainWindow(QMainWindow):
         self.btn_fixsilence.clicked.connect(self.run_fix_silence)
         self.btn_master = QPushButton("Master Loaded Chapters")
         self.btn_master.clicked.connect(self.run_master)
+        self.btn_transcribe = QPushButton("Transcribe…")
+        self.btn_transcribe.clicked.connect(self.run_transcribe)
         self.btn_extract_markers = QPushButton("Export Marker CSV")
         self.btn_extract_markers.clicked.connect(self.run_extract_markers)
         self.btn_ai_review = QPushButton("AI Review Chapter…")
@@ -404,6 +407,7 @@ class MainWindow(QMainWindow):
         process_buttons_top.addWidget(self.btn_detect_language)
         process_buttons_top.addWidget(self.btn_model_packs)
         process_buttons_top.addWidget(self.btn_master)
+        process_buttons_top.addWidget(self.btn_transcribe)
         process_buttons_top.addStretch(1)
         process_buttons_bottom.addWidget(self.btn_fixsilence)
         process_buttons_bottom.addWidget(self.btn_extract_markers)
@@ -2131,6 +2135,18 @@ class MainWindow(QMainWindow):
         QMessageBox.information(
             self, "Mastering Results",
             summary + "\n\n" + "\n".join(detail_lines[:30]))
+
+    # ---------------------------------------------------------------------------
+    # Transcribe (local Whisper)
+    # ---------------------------------------------------------------------------
+    def run_transcribe(self):
+        """Open the transcription screen for the first loaded file."""
+        if self.thread is not None:
+            self.status("Another operation is in progress.")
+            return
+        wav_path = list(self.reports)[0] if self.reports else ""
+        dialog = TranscribeDialog(wav_path, self.cfg, self.cfg_path, self)
+        dialog.exec()
 
     # ---------------------------------------------------------------------------
     # Extract Markers (export WAV markers as Adobe Audition CSV)

@@ -16,7 +16,7 @@ VSVersionInfo(
         '040904B0',
         [StringStruct('CompanyName', 'VerseVox Studio'),
          StringStruct('FileDescription', 'ScriptureSoundQC - Audio Bible Quality Control'),
-         StringStruct('FileVersion', '2026.10.13.0'),
+         StringStruct('FileVersion', '2026.12.01.0'),
          StringStruct('InternalName', 'ScriptureSoundQC'),
          StringStruct('LegalCopyright', 'Copyright (C) 2024-2026 VerseVox Studio'),
          StringStruct('OriginalFilename', 'ScriptureSoundQC.exe'),

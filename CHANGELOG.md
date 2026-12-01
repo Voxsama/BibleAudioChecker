@@ -1,7 +1,9 @@
 # Changelog
 
-## Unreleased
+## Beta 2026.12.01
 
+- New Transcribe screen: local Whisper to native text + SRT with language and
+  quality pickers.
 - Mastering now lands on the target loudness every time. After the
   compressor the app measures the loudness, applies exactly the make-up gain
   needed, limits true peak and re-measures until it is within tolerance.
